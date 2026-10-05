@@ -1,0 +1,46 @@
+# golangci-lint configuration for the staging/httpdispatcher module. It mirrors
+# the repository's own .golangci.yml except for the forbidigo message: this module
+# cannot import hotel/common/log, so the advice there would be wrong here.
+# https://golangci-lint.run/usage/configuration/
+
+version: "2"
+
+run:
+  timeout: 5m
+  tests: false
+  modules-download-mode: readonly
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+linters:
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - ineffassign
+    - forbidigo
+  exclusions:
+    rules:
+      - path: '_test\.go'
+        linters:
+          - forbidigo
+  settings:
+    staticcheck:
+      # Keep correctness checks while excluding style/quick-fix noise.
+      checks: ["all", "-SA5008", "-ST*", "-QF*"]
+    forbidigo:
+      forbid:
+        - pattern: 'fmt\.Print.*'
+          msg: "no fmt.Print*/Println/Printf here; log through the installed Logger (SetLogger), whose default is log/slog"
+        - pattern: 'println'
+          msg: "no println here; log through the installed Logger (SetLogger), whose default is log/slog"
+      exclude-godoc-examples: true
+      analyze-types: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
