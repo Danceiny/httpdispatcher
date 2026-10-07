@@ -1,0 +1,253 @@
+package httpdispatcher
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+
+	"github.com/bytedance/sonic/decoder"
+)
+
+// RequestBodyLimiter is an opt-in contract for endpoints whose typed request
+// must be rejected before the dispatcher buffers or decodes an oversized body.
+// A non-positive limit preserves the dispatcher default.
+type RequestBodyLimiter interface {
+	MaxRequestBodyBytes() int64
+}
+
+// countingReadCloser tracks how many body bytes were consumed so a decode
+// EOF can be told apart from a genuinely empty request body.
+type countingReadCloser struct {
+	rc        io.ReadCloser
+	readBytes int64
+}
+
+func (c *countingReadCloser) Read(p []byte) (int, error) {
+	n, err := c.rc.Read(p)
+	c.readBytes += int64(n)
+	return n, err
+}
+
+func (c *countingReadCloser) Close() error {
+	return c.rc.Close()
+}
+
+// parseArgs 解析函数参数
+func (s *ServiceDispatcher) parseArgs(c *Context, method reflect.Value) (header Header, args []reflect.Value, err error) {
+	header = c.ensureRequestContextAndRecorder()
+	r := c.Request
+	ctx := r.Context()
+	rec := c.Recorder
+	if c.Metadata != nil && c.Metadata.SuppressHBLog && rec != nil {
+		// This runs before the raw body snapshot below. Endpoints with an
+		// unsaved credential draft must never create an HBLog history entry.
+		rec.Suppress()
+	}
+
+	multipartBody := methodAcceptsMultipart(method)
+	if multipartBody && rec != nil {
+		rec.SetInputBody("")
+	}
+	if !multipartBody && (r.Method == http.MethodPost || r.Method == http.MethodPut) && rec != nil && rec.InputBody() == "" {
+		bodyBytes, readErr := snapshotRequestBody(r, requestBodyLimit(method))
+		if readErr != nil {
+			if f, ok := describe(readErr); ok {
+				return header, nil, f.Err
+			}
+			return header, nil, raiseStatus(KindParam, fmt.Sprintf("failed to read request body: %v", readErr), http.StatusBadRequest)
+		}
+		rec.SetInputBody(string(bodyBytes))
+	}
+
+	args = append(args, reflect.ValueOf(ctx))
+
+	// 处理函数参数解析
+	if method.Type().NumIn() > 1 {
+		// 检查第二个参数是否为结构体类型（包括指针）
+		paramType := method.Type().In(1)
+		// 处理指针类型，获取实际类型
+		actualType := paramType
+		if paramType.Kind() == reflect.Ptr {
+			actualType = paramType.Elem()
+		}
+
+		if actualType.Kind() == reflect.Struct {
+			// 原有的结构体参数解析逻辑
+			inputPtr := reflect.New(actualType)
+			input := inputPtr.Elem()
+
+			if multipartInput, ok := inputPtr.Interface().(MultipartRequestDecoder); ok {
+				if err := decodeMultipartRequest(c, multipartInput); err != nil {
+					return header, nil, err
+				}
+			} else if r.Method == http.MethodPost || r.Method == http.MethodPut {
+				body := &countingReadCloser{rc: r.Body}
+				err = decoder.NewStreamDecoder(body).Decode(inputPtr.Interface())
+				if errors.Is(err, io.EOF) {
+					if body.readBytes == 0 { // Body为空
+						err = ParseQueryURLString(r.URL.RawQuery, inputPtr.Interface())
+					} else {
+						// EOF after reading body bytes means truncated JSON.
+						// Falling through to the query fallback would silently
+						// hand the handler a zero-value struct.
+						err = fmt.Errorf("truncated request body: %w", err)
+					}
+				}
+			} else if r.Method == http.MethodGet {
+				err = ParseQueryURLString(r.URL.RawQuery, inputPtr.Interface())
+			}
+			if err != nil {
+				return header, nil, raiseStatus(KindParam, fmt.Sprintf("invalid request: %v", err), http.StatusBadRequest)
+			}
+
+			if input.IsValid() { // !input.IsZero?
+				// 通用参数，防止被覆盖，延后解析
+				if hp := header.ptr(); hp != nil {
+					CopyFields(hp, inputPtr.Interface())
+				}
+				// 注入调用方（operator 字段）：填什么由宿主的 PrincipalOps 决定
+				if operator := callerOperator(c); operator != nil {
+					InjectFieldByTag(inputPtr.Interface(), "operator", operator)
+				}
+
+				if method.Type().NumIn() == 2 && input.Kind() == reflect.Ptr && input.IsNil() {
+					return header, nil, raiseStatus(KindParam, "Empty Params", http.StatusBadRequest)
+				}
+				FillDefaultValues(inputPtr.Interface())
+				if getter, ok := inputPtr.Interface().(BizRefGetter); ok && rec != nil {
+					rec.SetBizRef(getter.GetBizType(), getter.GetBizId())
+				}
+				// 如果原参数是指针类型，返回指针
+				if paramType.Kind() == reflect.Ptr {
+					args = append(args, input.Addr())
+				} else {
+					args = append(args, input)
+				}
+			}
+		} else {
+			// 新的基础类型参数解析逻辑（支持注释参数名）
+			// 从 MethodMeta 获取参数名列表
+			paramNames := c.Metadata.ParamNames
+
+			// 获取所有参数（跳过第一个context参数）
+			for i := 1; i < method.Type().NumIn(); i++ {
+				paramType := method.Type().In(i)
+				// 获取该参数的名称（如果有）
+				var paramName string
+				paramIndex := i - 1 // 跳过context，所以索引-1
+				if paramIndex < len(paramNames) {
+					paramName = paramNames[paramIndex]
+				}
+				paramValue, err := s.parseSingleParam(r, paramType, i, paramName)
+				if err != nil {
+					return header, nil, err
+				}
+				args = append(args, paramValue)
+			}
+		}
+	}
+
+	return header, args, nil
+}
+
+func requestBodyLimit(method reflect.Value) int64 {
+	if !method.IsValid() || method.Type().NumIn() < 2 {
+		return 0
+	}
+	paramType := method.Type().In(1)
+	var candidate reflect.Value
+	if paramType.Kind() == reflect.Ptr {
+		candidate = reflect.New(paramType.Elem())
+	} else {
+		candidate = reflect.New(paramType)
+	}
+	limiter, ok := candidate.Interface().(RequestBodyLimiter)
+	if !ok {
+		return 0
+	}
+	return limiter.MaxRequestBodyBytes()
+}
+
+func snapshotRequestBody(r *http.Request, maxBytes int64) ([]byte, error) {
+	if r == nil || r.Body == nil {
+		return nil, nil
+	}
+	if maxBytes > 0 && r.ContentLength > maxBytes {
+		return nil, raiseStatus(
+			KindParam,
+			fmt.Sprintf("request body exceeds %d bytes", maxBytes),
+			http.StatusRequestEntityTooLarge,
+		)
+	}
+
+	reader := io.Reader(r.Body)
+	if maxBytes > 0 {
+		reader = io.LimitReader(r.Body, maxBytes+1)
+	}
+	body, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, err
+	}
+	if maxBytes > 0 && int64(len(body)) > maxBytes {
+		return nil, raiseStatus(
+			KindParam,
+			fmt.Sprintf("request body exceeds %d bytes", maxBytes),
+			http.StatusRequestEntityTooLarge,
+		)
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return body, nil
+}
+
+// parseSingleParam 解析单个函数参数（使用给定的参数名）
+func (s *ServiceDispatcher) parseSingleParam(r *http.Request, paramType reflect.Type, paramIndex int, paramName string) (reflect.Value, error) {
+	// 创建参数实例
+	paramValue := reflect.New(paramType).Elem()
+
+	// 生成参数名变体列表
+	paramNames := s.getParamNameVariants(paramType, paramIndex, paramName)
+
+	// 临时调试（已禁用）
+	//log.Info(fmt.Sprintf("[DEBUG parseSingleParam] paramName=%s, paramNames=%v, query=%s", paramName, paramNames, r.URL.RawQuery))
+
+	// 策略1: 尝试从query参数中解析
+	for _, name := range paramNames {
+		err := s.parseParamFromQueryByName(r, paramValue, name)
+		if err == nil {
+			//log.Info(fmt.Sprintf("[DEBUG parseSingleParam] Successfully parsed %s=%v", name, paramValue.Interface()))
+			return paramValue, nil
+		}
+		// 如果错误不是"参数不存在"，说明参数存在但解析失败，应该返回错误
+		if err != nil && !strings.Contains(err.Error(), "not found") {
+			return paramValue, raisef(KindParam, "invalid parameter %s: %v", name, err)
+		}
+	}
+
+	//log.Info(fmt.Sprintf("[DEBUG parseSingleParam] Failed to parse param, returning zero value for type %v", paramType.Kind()))
+
+	// 策略2: 尝试从body中解析（如果是结构体类型）
+	actualType := paramType
+	if paramType.Kind() == reflect.Ptr {
+		actualType = paramType.Elem()
+	}
+	if actualType.Kind() == reflect.Struct {
+		if err := s.parseStructFromBody(r, paramValue); err == nil {
+			return paramValue, nil
+		}
+	}
+
+	// 策略3: 尝试从body中解析单个值
+	if r.Method == http.MethodPost || r.Method == http.MethodPut {
+		if err := s.parseSingleValueFromBody(r, paramValue); err == nil {
+			return paramValue, nil
+		}
+	}
+
+	// 如果都失败了，返回零值
+	return paramValue, nil
+}
