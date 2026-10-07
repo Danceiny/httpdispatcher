@@ -4,7 +4,8 @@ A Go module of its own (`github.com/Danceiny/httpdispatcher`) that lives in the
 monorepo. The monorepo is its source of truth: the root `go.mod` requires it
 through `replace github.com/Danceiny/httpdispatcher => ./staging/httpdispatcher`,
 and nothing is published from here. Today it holds the token stores
-(`tokenstore/`); the dispatcher engine moves in package by package.
+(`tokenstore/`) and the route metadata (`apimeta/`); the rest of the
+dispatcher engine moves in package by package.
 
 - **No hotel imports, ever.** No file here may import `hotel/...` and `go.mod`
   may not require, replace or exclude `hotel`. What the module needs from its host
@@ -18,8 +19,8 @@ and nothing is published from here. Today it holds the token stores
   by walking a fixed number of stack frames and alert rules key on the result, so
   a wrapper around an installed log or metric function moves every line to the
   wrapper's file.
-- **Dependencies stay small.** Production code may use the standard library and
-  go-redis. Tests may use testify and miniredis. go-zero and mockey are not
+- **Dependencies stay small.** Production code may use the standard library,
+  go-redis and spf13/cast. Tests may use testify and miniredis. go-zero and mockey are not
   dependencies of this module; a test that has to patch a method belongs in the
   hotel package that owns the type.
 - **Do not work around a failing standalone build** with `go.work`,

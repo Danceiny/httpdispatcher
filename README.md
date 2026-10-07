@@ -9,12 +9,14 @@ nothing is published from it.
 
 | Package | Role |
 |---|---|
+| `apimeta` | What a service method's comment says about its route: `MethodMeta`, the `@auth` / `@permission` / `@cache` / `@apidoc` parser, cache and operation helpers, and the reader of method comments from source. Imports nothing but the standard library and `spf13/cast`; the host installs its warning hook. |
 | `tokenstore` | Key/value stores for session tokens: memory, Redis, and a failover store that serves from memory while Redis is down. Takes a four-method `Client` and logs through an installed `Logger`. |
 
 The rest of the dispatcher (routing, authentication, response cache, field
 filtering) is still in `hotel/common/httpdispatcher` and moves here in later
 steps. `hotel/common/httpdispatcher` keeps its import path; the code that moves is
 re-exported from there, so the packages that import it do not change.
+`apimeta` is the exception: the packages that need it import it from here.
 
 ## The rule
 
