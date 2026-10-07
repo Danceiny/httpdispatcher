@@ -12,10 +12,12 @@ import (
 )
 
 const (
+	// authKeyspace Redis key namespace the two prefixes below share
+	authKeyspace = "auth:"
 	// TokenIDPrefix Redis key prefix for token storage
-	TokenIDPrefix = "auth:token:"
+	TokenIDPrefix = authKeyspace + "token:"
 	// UserTokensPrefix Redis key prefix for user token set
-	UserTokensPrefix = "auth:user_tokens:"
+	UserTokensPrefix = authKeyspace + "user_tokens:"
 	// TokenIDLength 生成的token ID长度（base64编码后约43字符）
 	TokenIDLength = 32
 	// ShortTokenPrefix 短token的前缀，用于区分短token和传统JWT

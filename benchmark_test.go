@@ -50,7 +50,7 @@ func createSimpleTestData() *SimpleTestStruct {
 	return &SimpleTestStruct{
 		ID:          123,
 		Username:    "testuser",
-		Password:    "secret123",
+		Password:    "test-only-secret123",
 		Email:       "test@example.com",
 		HotelCode:   "HOTEL001",
 		PhoneNumber: "13800138000",
