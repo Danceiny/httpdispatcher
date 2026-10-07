@@ -30,9 +30,9 @@ from the generated `engine_aliases.go`.
   `...ForTest` identifier.
 - **`*_shared_test.go` exist twice**, here and in the facade, byte for byte: change
   both.
-- **The mirror is only added to.** Nobody edits it, so every change, `.github/workflows/ci.yml`
-  here (the mirror's CI, which runs nowhere in the monorepo) included, is made in this
-  directory and exported. A mirror problem is fixed here and exported again.
+- **The mirror is only added to.** Nobody edits it, so every change is made in this
+  directory and exported. A mirror problem is fixed here and exported again. It has no CI;
+  `make httpdispatcher-mirror-check` is the proof.
 - **Do not work around a failing standalone build** with `go.work`,
   `GOFLAGS=-mod=mod` or a `require hotel`; the build is telling you a seam is
   missing.
