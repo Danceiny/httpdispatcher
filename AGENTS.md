@@ -2,10 +2,12 @@
 
 A Go module of its own (`github.com/Danceiny/httpdispatcher`) that lives in the
 monorepo. The monorepo is its source of truth: the root `go.mod` requires it
-through `replace github.com/Danceiny/httpdispatcher => ./staging/httpdispatcher`,
-and nothing is published from here. It is the dispatcher engine itself;
-`common/httpdispatcher` is the hotel facade over it, re-exporting its names from
-the generated `engine_aliases.go`.
+through `replace github.com/Danceiny/httpdispatcher => ./staging/httpdispatcher`.
+The one thing that leaves is the history of this directory, exported one way to a
+private mirror (`build/tools/hdmirror`; runbook
+`docs/sre/operations/httpdispatcher-mirror-runbook.md`). It is the dispatcher engine
+itself; `common/httpdispatcher` is the hotel facade over it, re-exporting its names
+from the generated `engine_aliases.go`.
 
 - **No hotel imports, ever.** No file here may import `hotel/...` and `go.mod`
   may not require, replace or exclude `hotel`. What the module needs from its host
@@ -28,6 +30,9 @@ the generated `engine_aliases.go`.
   `...ForTest` identifier.
 - **`*_shared_test.go` exist twice**, here and in the facade, byte for byte: change
   both.
+- **The mirror is only added to.** Nobody edits it, so every change, `.github/workflows/ci.yml`
+  here (the mirror's CI, which runs nowhere in the monorepo) included, is made in this
+  directory and exported. A mirror problem is fixed here and exported again.
 - **Do not work around a failing standalone build** with `go.work`,
   `GOFLAGS=-mod=mod` or a `require hotel`; the build is telling you a seam is
   missing.
@@ -41,6 +46,8 @@ the generated `engine_aliases.go`.
   the facade's tests (mockey, no `-race`) carry most of the coverage.
 - `python3 build/scripts/verify/go_slot.py -- go build ./...` from the repository
   root, to see that every hotel importer still compiles.
+- `make httpdispatcher-mirror-check` (`REF=<commit>`, default `origin/master`): the export of
+  that history builds, vets and tests on its own in a clean checkout; about 45 s, read-only.
 
 ## Code Review Rules
 

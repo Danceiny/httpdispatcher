@@ -2,7 +2,10 @@
 
 `github.com/Danceiny/httpdispatcher` is the HotelByte HTTP dispatcher engine. It
 lives in the `hotel-be` monorepo under `staging/httpdispatcher/` and is consumed
-there through a `replace` directive; nothing is published from it.
+there through a `replace` directive. The monorepo is its source of truth; the only
+thing that leaves it is the history of this directory, exported one way to a private
+mirror (see `docs/sre/operations/httpdispatcher-mirror-runbook.md`). Nothing is
+published: no tag, no module proxy, no public repository.
 
 ## What is here
 
@@ -39,6 +42,7 @@ the monorepo root a nested package that imports hotel still compiles.
 ```bash
 python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher test ./... -count=1
 python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher vet ./...
+make httpdispatcher-mirror-check   # the exported history builds, vets and tests on its own
 ```
 
 Most of the dispatcher's tests live in the facade, where the hotel types are, so a
