@@ -22,7 +22,7 @@ import (
 // keeps every line attributed to the dispatcher line that logged it:
 // hotel/common/log names the caller by walking a fixed number of stack frames,
 // and the name feeds alert rules (common/ghalert keys on
-// common/httpdispatcher/unified_auth.go), Sentry filters and the per-caller log
+// httpdispatcher/unified_auth.go), Sentry filters and the per-caller log
 // counter. These tests pin that, and pin the one thing the function-value shape
 // gives up: go vet's printf check no longer sees the call sites.
 

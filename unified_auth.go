@@ -30,7 +30,7 @@ const (
 // The counter is incremented *without* the metric-log wrapper on purpose: that
 // wrapper moves the structured `caller` of the emitted line to
 // common/metrics/business.go, and common/ghalert classifies these lines by caller
-// (rule: caller contains common/httpdispatcher/unified_auth.go AND message
+// (rule: caller contains httpdispatcher/unified_auth.go AND message
 // contains "authenticateuser failed"). The pre-existing log.Errorc at the call
 // site stays where it was so that alert surface does not move.
 func recordSessionBootstrapFailure(ctx *Context, err error) {
