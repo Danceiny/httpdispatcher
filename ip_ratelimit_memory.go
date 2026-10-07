@@ -60,8 +60,7 @@ func (m *memoryRateLimiter) check(ip string) bool {
 			m.maybeCleanup(now)
 			return false
 		}
-		// CAS 失败，说明其他 goroutine 已重置，重新读取
-		oldWindowStart = atomic.LoadInt64(&counter.windowStart)
+		// CAS 失败，说明其他 goroutine 已重置窗口，直接计入当前窗口
 	}
 
 	// 增加计数

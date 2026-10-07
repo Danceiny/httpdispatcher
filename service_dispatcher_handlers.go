@@ -53,9 +53,8 @@ type Context struct {
 	RequestedPrivateFieldScopes map[string]bool
 	AllowedPrivateFieldScopes   map[string]bool
 
-	Start   time.Time
-	End     time.Time
-	lastEnd time.Time // 上一个中间件结束的时间点
+	Start time.Time
+	End   time.Time
 
 	cacheWriter      RedisClient
 	cacheKey         string

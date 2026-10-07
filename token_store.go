@@ -218,17 +218,6 @@ func IsShortToken(token string) bool {
 	return strings.EqualFold(prefix, ShortTokenPrefix)
 }
 
-// removeShortTokenPrefix 移除短token前缀（不区分大小写）
-func removeShortTokenPrefix(shortToken string) string {
-	if len(shortToken) > len(ShortTokenPrefix) {
-		prefix := shortToken[:len(ShortTokenPrefix)]
-		if strings.EqualFold(prefix, ShortTokenPrefix) {
-			return shortToken[len(ShortTokenPrefix):]
-		}
-	}
-	return shortToken
-}
-
 // extractTokenID 从短token中提取tokenID
 func extractTokenID(shortToken string) string {
 	if IsShortToken(shortToken) {

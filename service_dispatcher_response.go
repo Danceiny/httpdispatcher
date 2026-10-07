@@ -124,7 +124,7 @@ func (c *Context) OkJson() error {
 	// 敏感字段过滤
 	c.outputFieldControl()
 
-	var httpStatusCode int64 = http.StatusOK
+	var httpStatusCode int64
 
 	bs, httpStatusCode, disableWriteCache, err = c.marshalJSONOutput()
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"strings"
 )
 
 // parseParamFromQueryByName 根据参数名从query参数解析
@@ -29,50 +28,6 @@ func (s *ServiceDispatcher) parseParamFromQueryByName(r *http.Request, paramValu
 
 	// 根据参数类型转换值
 	// 注意：这里会传播解析错误（如无效的布尔值）
-	return s.setValueFromString(paramValue, valueStr)
-}
-
-// parseParamFromQuery 从query参数解析单个参数
-func (s *ServiceDispatcher) parseParamFromQuery(r *http.Request, paramValue reflect.Value, paramIndex int) error {
-	queryParams, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return err
-	}
-
-	// 生成参数名（基于索引）
-	paramName := fmt.Sprintf("param%d", paramIndex)
-
-	// 尝试从query中获取值
-	valueStr := queryParams.Get(paramName)
-	if valueStr == "" {
-		return fmt.Errorf("parameter %s not found in query", paramName)
-	}
-
-	// 根据参数类型转换值
-	return s.setValueFromString(paramValue, valueStr)
-}
-
-// parseParamFromQueryByType 根据类型名从query参数解析
-func (s *ServiceDispatcher) parseParamFromQueryByType(r *http.Request, paramValue reflect.Value, paramType reflect.Type) error {
-	queryParams, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return err
-	}
-
-	// 使用类型名作为key
-	typeName := strings.ToLower(paramType.Name())
-	if typeName == "" {
-		// 如果是基本类型，使用类型名
-		typeName = strings.ToLower(paramType.Kind().String())
-	}
-
-	// 尝试从query中获取值
-	valueStr := queryParams.Get(typeName)
-	if valueStr == "" {
-		return fmt.Errorf("parameter %s not found in query", typeName)
-	}
-
-	// 根据参数类型转换值
 	return s.setValueFromString(paramValue, valueStr)
 }
 

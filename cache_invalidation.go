@@ -68,8 +68,8 @@ func (s *ServiceDispatcher) invalidateUserApiCaches(ctx *Context) {
 	// 而 userLevel 读记录正是记在 `user:<id>` 后缀下（#31372）。
 	userContextVariants := s.generateUserContextVariants(ctx, userContext)
 
-	// 异步执行缓存失效，避免阻塞请求响应
-	s.async.Do(ctx.Request.Context(), func(ctx context.Context) {
+	// 异步执行缓存失效，避免阻塞请求响应；队列已满或已关闭时丢弃本次失效，请求不为此失败
+	_ = s.async.Do(ctx.Request.Context(), func(ctx context.Context) {
 		s.invalidateUserApiCachesAsync(ctx, userContext, userContextVariants)
 	})
 }

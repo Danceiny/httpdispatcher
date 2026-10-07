@@ -55,11 +55,6 @@ func extractBearerToken(r *http.Request) (string, error) {
 	return parts[1], nil
 }
 
-// 错误转换逻辑
-func convertJWTError(err error) error {
-	return wrapAs(KindAuthentication, err)
-}
-
 // sessionGuardMiddleware 会话保护中间件：对带会话的请求运行宿主的守卫
 // （hotel：模拟登录状态下的禁止操作，见 mock_guard.go）。
 func (s *ServiceDispatcher) sessionGuardMiddleware(next HandlerFunc) HandlerFunc {
