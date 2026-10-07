@@ -1,0 +1,56 @@
+# The CI of the private mirror Danceiny/httpdispatcher.
+#
+# The mirror is exported from staging/httpdispatcher of hotelbyte-com/hotel-be by
+# build/tools/hdmirror and is only ever added to by that export, so this file is edited in the
+# monorepo. Here it does nothing: GitHub runs the workflows of a repository's root
+# .github/workflows only, and the monorepo proves the same things in its own jobs
+# (staging-httpdispatcher and golangci-lint in .github/workflows/ci.yml).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: build, vet, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version-file: go.mod
+
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version-file: go.mod
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.10.1
+          args: --timeout=10m
