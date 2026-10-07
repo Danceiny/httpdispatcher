@@ -1,21 +1,22 @@
 # httpdispatcher
 
-`github.com/Danceiny/httpdispatcher` is the module the HotelByte HTTP dispatcher
-engine is being moved into. It lives in the `hotel-be` monorepo under
-`staging/httpdispatcher/` and is consumed there through a `replace` directive;
-nothing is published from it.
+`github.com/Danceiny/httpdispatcher` is the HotelByte HTTP dispatcher engine. It
+lives in the `hotel-be` monorepo under `staging/httpdispatcher/` and is consumed
+there through a `replace` directive; nothing is published from it.
 
 ## What is here
 
 | Package | Role |
 |---|---|
+| `httpdispatcher` (the root) | The engine. A reflection router over service values and its builder (`ServiceDispatcher`), the request `Context` and pipeline, authentication (the `Authenticator` boundary, and `SessionAuthenticator` with its JWT and short-token plugins), the permission check, parameter decoding, the response envelope, the response cache and its invalidation, field filtering, IP and Sentinel rate limits, `/internal` dispatch and recovery. Every decision that depends on the host's own tenant, customer or permission model is asked of the host through `Hooks`. |
 | `apimeta` | What a service method's comment says about its route: `MethodMeta`, the `@auth` / `@permission` / `@cache` / `@apidoc` parser, cache and operation helpers, and the reader of method comments from source. Imports nothing but the standard library and `spf13/cast`; the host installs its warning hook. |
 | `tokenstore` | Key/value stores for session tokens: memory, Redis, and a failover store that serves from memory while Redis is down. Takes a four-method `Client` and logs through an installed `Logger`. |
 
-The rest of the dispatcher (routing, authentication, response cache, field
-filtering) is still in `hotel/common/httpdispatcher` and moves here in later
-steps. `hotel/common/httpdispatcher` keeps its import path; the code that moves is
-re-exported from there, so the packages that import it do not change.
+`hotel/common/httpdispatcher` is the hotel facade over the engine. It keeps its
+import path, so the packages that import it do not change: the engine's names are
+re-exported from there by a generated `engine_aliases.go`, and what is hotel's own
+(RBAC, domain resolution, field visibility, the cache scoper, the audit recorder,
+the error kit, the session payload) is written there against the engine's hooks.
 `apimeta` is the exception: the packages that need it import it from here.
 
 ## The rule
@@ -40,4 +41,9 @@ python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher test ./.
 python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher vet ./...
 ```
 
-See `AGENTS.md` for the review rules.
+Most of the dispatcher's tests live in the facade, where the hotel types are, so a
+change here is also run there (the command is in `AGENTS.md`).
+
+See `AGENTS.md` for the review rules, and
+`docs/engineering/designs/httpdispatcher-module-split.md` for how the module came to
+be and what its seams are.
