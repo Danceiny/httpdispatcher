@@ -28,14 +28,6 @@ linters:
       - path: '_test\.go'
         linters:
           - forbidigo
-      # Four helpers in field_control.go that only the bridge files (bridge_*_fortest.go)
-      # call. The private mirror leaves those files out, and its lint would report the
-      # four as unused. Excluded here and not with //nolint in the file, which would be
-      # a comment in the mirror's code about a file the mirror does not have.
-      - path: 'field_control\.go'
-        linters:
-          - unused
-        text: '^func (filterSensitiveFields|filterPrivateFields|clearFieldFilterCache|getFieldFilterCacheStats) is unused$'
   settings:
     staticcheck:
       # Keep correctness checks while excluding style/quick-fix noise.

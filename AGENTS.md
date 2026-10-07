@@ -1,14 +1,20 @@
 # `staging/httpdispatcher` delta
 
-A Go module of its own (`github.com/Danceiny/httpdispatcher`) that lives in the
-monorepo. The monorepo is its source of truth: the root `go.mod` requires it
-through `replace github.com/Danceiny/httpdispatcher => ./staging/httpdispatcher`.
-The one thing that leaves is the history of this directory, exported one way to a
-private mirror (`build/tools/hdmirror`; runbook
-`docs/sre/operations/httpdispatcher-mirror-runbook.md`). It is the dispatcher engine
-itself; `common/httpdispatcher` is the hotel facade over it, re-exporting its names
-from the generated `engine_aliases.go`.
+The dispatcher engine: the Go module `github.com/Danceiny/httpdispatcher` and the private
+repository `Danceiny/httpdispatcher`, which is its source of truth. `hotel-be` checks it out
+as a git submodule at `staging/httpdispatcher` and builds against it through
+`replace github.com/Danceiny/httpdispatcher => ./staging/httpdispatcher` in the root
+`go.mod`. `common/httpdispatcher` is the hotel facade over it, re-exporting its names from
+the generated `engine_aliases.go`. Nothing is published: no tag, no module proxy, no public
+repository.
 
+- **A change here is two commits in two repositories.** Commit it in this checkout and push
+  it to this repository's `main` first, then bump the gitlink in the `hotel-be` pull request
+  that needs it (`git add staging/httpdispatcher`), together with whatever the bump
+  regenerates in the facade (`engine_aliases.go`, `engine_bridge_aliases_test.go`,
+  `testdata/boundary-bridge.txt`). A pin that is not on `main` here cannot be fetched by
+  anyone else. After `git submodule update` this checkout is on a detached HEAD: `git switch
+  main` before committing, or the commit is lost on the next update.
 - **No hotel imports, ever.** No file here may import `hotel/...` and `go.mod`
   may not require, replace or exclude `hotel`. What the module needs from its host
   (logging, a Redis client) it gets through plain function values and small
@@ -25,29 +31,33 @@ from the generated `engine_aliases.go`.
   go-redis, sonic, golang-jwt, klauspost/compress, sentinel-golang, x/sync and
   spf13/cast; tests add testify and miniredis. go-zero and mockey are not
   dependencies; a test that has to patch a function belongs in the facade.
-- **`bridge_*_fortest.go` are generated** (`hdbridge generate`) for the facade's
-  tests and left out of the mirror, so no engine file, test or not, may name a
-  `...ForTest` identifier.
+- **`bridge_*_fortest.go` are generated** by `hdbridge generate`, which lives in `hotel-be`
+  and writes them here from the facade's manifest: never edit one by hand. They give the
+  facade's tests a way to this package's unexported names. No engine file, test or not, may
+  name a `...ForTest` identifier, so that a release of the engine can leave the bridge out
+  without touching an engine file.
 - **`*_shared_test.go` exist twice**, here and in the facade, byte for byte: change
   both.
-- **The mirror is only added to.** Nobody edits it, so every change is made in this
-  directory and exported. A mirror problem is fixed here and exported again. It has no CI;
-  `make httpdispatcher-mirror-check` is the proof.
+- **There is no CI on this repository.** GitHub Actions are not used; the commands below,
+  run from a `hotel-be` checkout, are the gate, and `make verify` in `hotel-be` runs them
+  again whenever the pin moves.
 - **Do not work around a failing standalone build** with `go.work`,
   `GOFLAGS=-mod=mod` or a `require hotel`; the build is telling you a seam is
   missing.
 
 ## Proving commands
 
+Run from the `hotel-be` root, with this repository checked out at `staging/httpdispatcher`:
+
 - `python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher test ./... -count=1`
 - `python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher vet ./...`
 - `python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher mod tidy -diff`
+- `(cd staging/httpdispatcher && golangci-lint run --timeout=10m)`: golangci-lint v2 with this
+  module's `.golangci.yml`.
 - `GO_TEST_REQUIRE_GCFLAGS=0 python3 build/scripts/verify/go_slot.py -- go test -count=1 -gcflags="all=-N -l" ./common/httpdispatcher/`:
   the facade's tests (mockey, no `-race`) carry most of the coverage.
 - `python3 build/scripts/verify/go_slot.py -- go build ./...` from the repository
   root, to see that every hotel importer still compiles.
-- `make httpdispatcher-mirror-check` (`REF=<commit>`, default `origin/master`): the export of
-  that history builds, vets and tests on its own in a clean checkout; about 45 s, read-only.
 
 ## Code Review Rules
 

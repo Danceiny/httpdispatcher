@@ -1,11 +1,9 @@
 # httpdispatcher
 
-`github.com/Danceiny/httpdispatcher` is the HotelByte HTTP dispatcher engine. It
-lives in the `hotel-be` monorepo under `staging/httpdispatcher/` and is consumed
-there through a `replace` directive. The monorepo is its source of truth; the only
-thing that leaves it is the history of this directory, exported one way to a private
-mirror (see `docs/sre/operations/httpdispatcher-mirror-runbook.md`). Nothing is
-published: no tag, no module proxy, no public repository.
+`github.com/Danceiny/httpdispatcher` is the HotelByte HTTP dispatcher engine. This
+private repository is its source of truth. `hotel-be` checks it out as a git submodule
+under `staging/httpdispatcher/` and consumes it there through a `replace` directive.
+Nothing is published: no tag, no module proxy, no public repository.
 
 ## What is here
 
@@ -35,19 +33,20 @@ store := tokenstore.NewRedisStore(redisClient) // anything with GetCtx, SetexCtx
 
 `module_test.go` checks that no file imports hotel and that `go.mod` does not
 mention it. Building the module on its own is the stronger check, because from
-the monorepo root a nested package that imports hotel still compiles.
+the `hotel-be` root a nested package that imports hotel still compiles.
 
 ## Working on it
 
 ```bash
+# from the hotel-be root, with this repository checked out at staging/httpdispatcher
 python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher test ./... -count=1
 python3 build/scripts/verify/go_slot.py -- go -C staging/httpdispatcher vet ./...
-make httpdispatcher-mirror-check   # the exported history builds, vets and tests on its own
+(cd staging/httpdispatcher && golangci-lint run --timeout=10m)
 ```
 
 Most of the dispatcher's tests live in the facade, where the hotel types are, so a
 change here is also run there (the command is in `AGENTS.md`).
 
-See `AGENTS.md` for the review rules, and
-`docs/engineering/designs/httpdispatcher-module-split.md` for how the module came to
-be and what its seams are.
+See `AGENTS.md` for how a change reaches `hotel-be` and for the review rules, and
+`docs/engineering/designs/httpdispatcher-module-split.md` in `hotel-be` for how the
+module came to be and what its seams are.

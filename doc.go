@@ -9,6 +9,6 @@
 // a Redis client, and every decision that depends on the host's own tenant,
 // customer or permission model) it asks for through plain function values and
 // small interfaces that the host installs at start-up (SetLogger, SetMetrics,
-// SetHost and SetHooks), so the monorepo that hosts it today is not a
-// requirement for using it.
+// SetHost and SetHooks), so hotel-be, the application that hosts it today, is
+// not a requirement for using it.
 package httpdispatcher
