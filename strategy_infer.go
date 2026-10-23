@@ -80,6 +80,34 @@ func (s *ServiceDispatcher) setValueFromInterface(v reflect.Value, value interfa
 			return fmt.Errorf("无法将类型 %T 转换为布尔值", value)
 		}
 		v.SetBool(boolVal)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		switch val := value.(type) {
+		case int:
+			if val < 0 {
+				return fmt.Errorf("无法将负数 %d 转换为无符号整数", val)
+			}
+			v.SetUint(uint64(val))
+		case int64:
+			if val < 0 {
+				return fmt.Errorf("无法将负数 %d 转换为无符号整数", val)
+			}
+			v.SetUint(uint64(val))
+		case uint64:
+			v.SetUint(val)
+		case float64:
+			if val < 0 {
+				return fmt.Errorf("无法将负数 %v 转换为无符号整数", val)
+			}
+			v.SetUint(uint64(val))
+		case string:
+			uintVal, err := strconv.ParseUint(val, 10, 64)
+			if err != nil {
+				return fmt.Errorf("无法将字符串 '%s' 转换为无符号整数", val)
+			}
+			v.SetUint(uintVal)
+		default:
+			return fmt.Errorf("无法将类型 %T 转换为无符号整数", value)
+		}
 	default:
 		return fmt.Errorf("不支持的参数类型: %v", v.Kind())
 	}
