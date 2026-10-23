@@ -105,12 +105,15 @@ func loadStringValue(h reflect.Value, fields []reflectFieldInfo, read func(k str
 		}
 
 		fieldValue := h.FieldByIndex(info.fieldIndex)
-		// 根据字段类型设置值
+		// 根据字段类型设置值（Uint 族必须走 SetUint：SetInt 在无符号字段上是
+		// reflect panic，GET query 绑定即 500）
 		switch info.fieldType {
 		case reflect.String:
 			fieldValue.SetString(hv)
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 			fieldValue.SetInt(cast.ToInt64(hv))
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			fieldValue.SetUint(cast.ToUint64(hv))
 		case reflect.Bool:
 			fieldValue.SetBool(cast.ToBool(hv))
 		case reflect.Float64, reflect.Float32:
