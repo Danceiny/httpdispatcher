@@ -143,9 +143,14 @@ func (s *ServiceDispatcher) generateRequestHash(ctx context.Context, req reflect
 	hash := md5.Sum(data)
 	out := fmt.Sprintf("%x", hash[:])
 
-	// 调试日志：打印完整的序列化结果
-	lg.Infoc(ctx, ">>> generateRequestHash: service=%s, serialized_len=%d, data=%s, hash=%s",
-		ctx.Value("service"), len(data), string(data), out)
+	// 调试日志：只打印请求体的长度与哈希，不回显请求体本身
+	//
+	// 请求体是业务原文：里面有邮件正文的一次性验证码与重置令牌、有操作者身份。
+	// 它落进日志等于凭据进了长期留存的磁盘，而这行日志对排障的价值只在「多长」
+	// 与「哈希是多少」——service、序列化长度与哈希值都留着，足以把这条日志和
+	// 同一个请求对上。
+	lg.Infoc(ctx, ">>> generateRequestHash: service=%s, serialized_len=%d, hash=%s",
+		ctx.Value("service"), len(data), out)
 
 	return out, nil
 }
