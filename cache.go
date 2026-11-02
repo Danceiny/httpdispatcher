@@ -45,13 +45,7 @@ func (s *ServiceDispatcher) checkCache(ctx *Context, headers Header, args []refl
 	if err != nil {
 		return cacheKey, nil
 	}
-	briefCacheValue := func() string {
-		if len(cacheValue) > 100 {
-			return cacheValue[:100] + "..."
-		}
-		return cacheValue
-	}()
-	lg.Infoc(ctx.Request.Context(), "%s/%s cacheKey: %s, cacheValue: %s", ctx.RouteInfo.Service, ctx.RouteInfo.Method, cacheKey, briefCacheValue)
+	lg.Infoc(ctx.Request.Context(), "%s/%s cacheKey: %s, cacheValueBytes=%d", ctx.RouteInfo.Service, ctx.RouteInfo.Method, cacheKey, len(cacheValue))
 	if cacheValue == "" {
 		return cacheKey, nil
 	}
@@ -68,7 +62,7 @@ func (s *ServiceDispatcher) checkCache(ctx *Context, headers Header, args []refl
 	var cacheItem httpRespCacheItem
 	err = sonic.Unmarshal([]byte(decompressed), &cacheItem)
 	if err != nil {
-		lg.Errorc(ctx.Request.Context(), "Failed to unmarshal cache value: %v", err)
+		lg.Errorc(ctx.Request.Context(), "Failed to unmarshal cache value: %s, cacheKey: %s", jsonParseReasonForLog(decompressed), cacheKey)
 		return cacheKey, nil
 	}
 
