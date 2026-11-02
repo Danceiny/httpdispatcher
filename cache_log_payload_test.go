@@ -13,31 +13,9 @@ import (
 // non-JSON branch logs at ERROR, which common/log ships to Sentry and GitHub
 // (only Error/Fatal are reported). These helpers keep the log useful (key,
 // length, digest) without carrying the payload.
-func TestBodyPreviewForLog_IsBoundedAndAnnounced(t *testing.T) {
-	short := `{"code":0,"data":{"list":[]}}`
-	if got := bodyPreviewForLog(short); got != short {
-		t.Fatalf("a small body must pass through unchanged, got %q", got)
-	}
-
-	long := strings.Repeat("x", cacheLogBodyPreviewBytes*3)
-	got := bodyPreviewForLog(long)
-	if len(got) >= len(long) {
-		t.Fatalf("a large body must be truncated, got %d bytes of %d", len(got), len(long))
-	}
-	if !strings.HasPrefix(got, strings.Repeat("x", cacheLogBodyPreviewBytes)) {
-		t.Fatal("the preview must keep the leading bytes")
-	}
-	if !strings.HasSuffix(got, "...(truncated)") {
-		t.Fatalf("a truncated preview must say so, got %q", got[len(got)-20:])
-	}
-
-	// The boundary itself must not be truncated (off-by-one guard).
-	exact := strings.Repeat("y", cacheLogBodyPreviewBytes)
-	if bodyPreviewForLog(exact) != exact {
-		t.Fatal("a body exactly at the limit must pass through unchanged")
-	}
-}
-
+//
+// The bounded preview this file used to test is gone: a preview is body content
+// on disk, and hotel-be#34987 replaced it with length + digest only.
 func TestBodyDigestForLog_DistinguishesBodiesWithoutDisclosingThem(t *testing.T) {
 	first := bodyDigestForLog(`{"token":"a"}`)
 	second := bodyDigestForLog(`{"token":"b"}`)

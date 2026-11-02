@@ -32,7 +32,7 @@ func (c *Context) writeCachedJSONResponse() (bool, error) {
 	// another pod mid-rollout) is filtered on the way out as well.
 	bs := filterResponseBody([]byte(v.Body))
 	body := string(bs)
-	lg.Infoc(c.Request.Context(), "write response cache body: %s", body)
+	lg.Infoc(c.Request.Context(), "write response cache body: bodyBytes=%d, bodySha256=%s", len(body), bodyDigestForLog(body))
 	c.applyCachedJSONHeaders(v)
 	c.applyCacheHitHeaders(v.Key)
 
@@ -107,8 +107,8 @@ func (c *Context) writeHTTPResponseCache(bs []byte, disableWriteCache bool) {
 	var jsonCheck interface{}
 	if err := sonic.UnmarshalString(responseBody, &jsonCheck); err != nil {
 		lg.Errorc(c.Request.Context(),
-			"response body is not valid JSON, skipping cache write: %v, bodyBytes=%d, bodySha256=%s, bodyPreview=%s",
-			err, len(responseBody), bodyDigestForLog(responseBody), bodyPreviewForLog(responseBody))
+			"response body is not valid JSON, skipping cache write: reason=%s, bodyBytes=%d, bodySha256=%s",
+			jsonParseReasonForLog(responseBody), len(responseBody), bodyDigestForLog(responseBody))
 		return
 	}
 
@@ -127,8 +127,8 @@ func (c *Context) writeHTTPResponseCache(bs []byte, disableWriteCache bool) {
 	}
 
 	compressedStr := string(compressed)
-	lg.Infoc(c.Request.Context(), "writing cache data: key=%s, bodyBytes=%d, bodySha256=%s, bodyPreview=%s, headerKeys=%s",
-		c.cacheKey, len(responseBody), bodyDigestForLog(responseBody), bodyPreviewForLog(responseBody), headerKeysForLog(c.Response.Header()))
+	lg.Infoc(c.Request.Context(), "writing cache data: key=%s, bodyBytes=%d, bodySha256=%s, headerKeys=%s",
+		c.cacheKey, len(responseBody), bodyDigestForLog(responseBody), headerKeysForLog(c.Response.Header()))
 	if err := c.cacheWriter.SetexCtx(c.Request.Context(), c.cacheKey, compressedStr, c.cacheTTL); err != nil {
 		lg.Warnc(c.Request.Context(), "write HTTP response cache failed: key=%s, ttl=%d, err=%v", c.cacheKey, c.cacheTTL, err)
 		return
@@ -157,10 +157,10 @@ func (c *Context) registerHTTPResponseCacheKey() {
 	}
 }
 
-// cache log payload bounds. Response bodies and header values are written to the
-// log stream for every @cache endpoint, so they must be size-bounded and
-// redaction-friendly rather than dumped verbatim:
-//   - a full body in an INFO line leaks whatever that endpoint returns (search
+// cache log payload bounds. Response bodies and header values reach the log
+// stream for every @cache endpoint, so only their shape is logged, never their
+// content:
+//   - a body in an INFO line leaks whatever that endpoint returns (search
 //     results today, credentials/PII the moment another endpoint becomes
 //     cacheable);
 //   - the response header map JSON can carry Set-Cookie;
@@ -170,19 +170,12 @@ func (c *Context) registerHTTPResponseCacheKey() {
 //
 // The key stays in the line, so the stored value can still be fetched from the
 // cache when a body is genuinely needed; length + digest make bodies
-// comparable without disclosing them.
-const cacheLogBodyPreviewBytes = 512
-
+// comparable without disclosing them. A bounded preview was the middle ground
+// until hotel-be#34987: a preview is still body content on disk, and UAT
+// counted ~5600 such lines a day.
 func bodyDigestForLog(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])[:12]
-}
-
-func bodyPreviewForLog(body string) string {
-	if len(body) <= cacheLogBodyPreviewBytes {
-		return body
-	}
-	return body[:cacheLogBodyPreviewBytes] + "...(truncated)"
 }
 
 // headerKeysForLog lists header names only: values may hold cookies or tokens.

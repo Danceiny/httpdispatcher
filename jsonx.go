@@ -33,11 +33,16 @@ func jsonString(v interface{}) string {
 	}
 	s, err := sonic.MarshalString(v)
 	if err != nil {
-		lg.Errorc(context.Background(), "ToJSON failed(%v) from value(%v)", err, v)
+		// The value itself is not logged: jsonString also encodes the response
+		// cache item and the per-request envelope, so a failed encoding would
+		// put the response body into an ERROR line, which common/log ships to
+		// Sentry and GitHub (hotel-be#34987). The type and the caller say which
+		// value failed and who asked for it.
+		lg.Errorc(context.Background(), "ToJSON failed(%v) from value of type %T (caller=%s)", err, v, callerForJSON())
 		return ""
 	}
 	if len(s) >= jsonSizeWarningBytes {
-		lg.Warnc(context.Background(), "ToJSON too big %d (caller=%s)", len(s), callerForSizeWarning())
+		lg.Warnc(context.Background(), "ToJSON too big %d (caller=%s)", len(s), callerForJSON())
 	}
 	return s
 }
@@ -93,10 +98,10 @@ func callerFuncName(skip int) string {
 	return fn.Name()
 }
 
-// callerForSizeWarning names the frame that asked for the oversized JSON.
-// Call stack: runtime.Caller -> callerFuncName -> callerForSizeWarning ->
+// callerForJSON names the frame that asked for the JSON.
+// Call stack: runtime.Caller -> callerFuncName -> callerForJSON ->
 // jsonString -> <offender>.
-func callerForSizeWarning() string {
+func callerForJSON() string {
 	return callerFuncName(3)
 }
 
