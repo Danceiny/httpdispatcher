@@ -131,8 +131,13 @@ func (s *ServiceDispatcher) authenticateMiddleware(next HandlerFunc) HandlerFunc
 				}
 				return next(ctx)
 			} else {
+				// 这一行经宿主格式化后进应用日志与 BI 采集器，所以只打头名和 Authorization
+				// 的 scheme 与长度：整份请求头里有裸令牌（没写 scheme、两个空格、多一个空格
+				// 都取不出来）、Cookie、X-Api-Key，能读日志的人拼得出有效会话（hotel-be#34978）。
+				authorization := ctx.Request.Header.Get("Authorization")
 				mt.BusinessErrWarnCount(ctx.Context(), err, "AuthenticateMiddleware_ExtractBearerToken",
-					"extractBearerToken failed: %v, headers:%v", err, silentJSON(ctx.Request.Header))
+					"extractBearerToken failed: %v, headerKeys:%s, authScheme:%s, authLen:%d",
+					err, headerKeysForLog(ctx.Request.Header), authSchemeForLog(authorization), len(authorization))
 			}
 			// 如果两种方式都失败
 			if ctx.Metadata.AuthMethod == "jwt" {

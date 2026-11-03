@@ -52,15 +52,6 @@ func jsonBytesE(v interface{}) ([]byte, error) {
 	return sonic.Marshal(v)
 }
 
-// silentJSON is utils.LogMarsh: sorted keys, and an encoding failure is swallowed.
-func silentJSON(v interface{}) string {
-	s, err := sonic.ConfigStd.MarshalToString(v)
-	if err != nil {
-		return ""
-	}
-	return s
-}
-
 // fromJSONString is utils.FromJSONE: "" decodes to the zero value.
 func fromJSONString[T any](v string) (T, error) {
 	var t T

@@ -166,9 +166,6 @@ var ResolveResponseTraceIDForTest = resolveResponseTraceID
 // SessionBootstrapFailureMetricNameForTest is the engine's sessionBootstrapFailureMetricName itself: a call through it adds no frame, and a patch that names it patches sessionBootstrapFailureMetricName.
 var SessionBootstrapFailureMetricNameForTest = sessionBootstrapFailureMetricName
 
-// SilentJSONForTest is the engine's silentJSON itself: a call through it adds no frame, and a patch that names it patches silentJSON.
-var SilentJSONForTest = silentJSON
-
 // ToBoolLooseForTest is the engine's toBoolLoose itself: a call through it adds no frame, and a patch that names it patches toBoolLoose.
 var ToBoolLooseForTest = toBoolLoose
 

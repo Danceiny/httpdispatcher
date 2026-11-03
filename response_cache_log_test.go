@@ -267,3 +267,81 @@ func TestCacheReadUnmarshalErrorDoesNotLogCachedValue(t *testing.T) {
 		t.Fatalf("日志必须说明这次读取失败了：%s", joined)
 	}
 }
+
+// 响应头不得落盘（hotel-be#34978）
+//
+// 缓存条目里存着当时的整份响应头，而响应头里可能有 Set-Cookie 这类凭据（response_cache.go
+// 里 "cache log payload bounds" 那段注释对写入侧早就这么说）。写入侧只打头名，命中回放这一
+// 侧却把整份头原样写进日志。
+
+// 命中回放：存的响应头曾被整份写进 INFO 日志。
+func TestCachedResponseReplayDoesNotLogHeaderValues(t *testing.T) {
+	const canary = "CANARY-HEADER-34978"
+	header := `{"Content-Type":["application/json"],"Set-Cookie":["session=` + canary + `"],"Trace-Id":["trace-1"]}`
+
+	rec := &logRecorder{}
+	rec.install(t)
+
+	ctx := &Context{
+		Request:  httptest.NewRequest(http.MethodGet, "/whitelabel/GetWhiteLabelPublicConfig", nil),
+		Response: httptest.NewRecorder(),
+		Output:   httpRespCacheItem{Body: `{"ok":true}`, Header: header, Key: "cache-key-canary"},
+	}
+	ctx.responseCacheHit = true
+
+	written, err := ctx.writeCachedJSONResponse()
+	if err != nil {
+		t.Fatalf("writeCachedJSONResponse failed: %v", err)
+	}
+	if !written {
+		t.Fatal("a cache hit must be written out")
+	}
+
+	joined := rec.joined()
+	if strings.Contains(joined, canary) {
+		t.Fatalf("响应头的值不得出现在日志里：%s", joined)
+	}
+	if want := "write response cache header: headerKeys=Content-Type,Set-Cookie,Trace-Id"; !strings.Contains(joined, want) {
+		t.Fatalf("日志应保留头名以便定位这次回放（%s）：%s", want, joined)
+	}
+}
+
+// 命中回放：存的响应头解析失败时，ERROR 行曾带着头的原文，还带着 sonic 的错误——sonic 的
+// 语法错误把出错位置附近的源码带在消息里。ERROR 会被送进 Sentry 与 GitHub。
+func TestCachedResponseHeaderUnmarshalErrorDoesNotLogHeader(t *testing.T) {
+	const canary = "CANARY-HDRERR-34978"
+	header := `{"Set-Cookie":["session=` + canary + `"]` + ` oops`
+
+	rec := &logRecorder{}
+	rec.install(t)
+
+	ctx := &Context{
+		Request:  httptest.NewRequest(http.MethodGet, "/whitelabel/GetWhiteLabelPublicConfig", nil),
+		Response: httptest.NewRecorder(),
+		Output:   httpRespCacheItem{Body: `{"ok":true}`, Header: header, Key: "cache-key-canary"},
+	}
+	ctx.responseCacheHit = true
+
+	written, err := ctx.writeCachedJSONResponse()
+	if err != nil {
+		t.Fatalf("writeCachedJSONResponse failed: %v", err)
+	}
+	if !written {
+		t.Fatal("a cache hit with a broken header entry must still be written out")
+	}
+
+	joined := rec.joined()
+	if strings.Contains(joined, canary) {
+		t.Fatalf("响应头的原文不得出现在日志里：%s", joined)
+	}
+	// 原因来自标准库的再解析（jsonParseReasonForLog），不是 sonic 的原生错误：前者带偏移，
+	// 后者可能带出错位置附近的源码。长度是原文的长度。
+	for _, want := range []string{
+		"failed to unmarshal response cache header: reason=invalid character 'o' after object key:value pair (at offset ",
+		fmt.Sprintf("), headerBytes=%d", len(header)),
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("日志应保留 %q 以便定位这条坏条目：%s", want, joined)
+		}
+	}
+}

@@ -28,8 +28,13 @@ import (
 // 下来，断言两件事同时成立：
 //   - 完整的 tokenID、ST:<tokenID> 与 auth:token:<完整ID> 都不在日志里，也没有任何一个
 //     40 位以上的长串（防止换个路径又打出一个没登记过的令牌）；
-//   - 排障要用的东西还在：前 6 位...后 4 位的指纹、用户 ID、TTL、调用方（宿主按栈帧
-//     取，所以这里也守住"不包装 lg.*"）。
+//   - 排障要用的东西还在：前 6 位...后 4 位的指纹、用户 ID、TTL。
+//
+// 调用方（宿主按栈帧取）不在这里断言，这里只守日志实参，不守 lg.* 有没有被包一层。
+// 那件事由引擎 AGENTS.md 的 "Install host functions unwrapped" 一条、评审，以及 hotel-be
+// 的 TestLoggerKeepsCallerAtTheEngineCallSite（盯 unified_auth.go 与 service_dispatcher.go
+// 两个调用点）和 TestTokenStoreLoggerIsInstalledUnwrapped（盯 tokenstore/failover.go）
+// 守着；token_store.go 这几处调试日志的调用点目前没有测试钉住。
 //
 // 用户登录名在生命周期的 INFO/WARN 行里仍然保留（与仓库里其他日志同口径），这里只
 // 守每请求都会打的调试行：它们不再带登录名，改带数字用户 ID。

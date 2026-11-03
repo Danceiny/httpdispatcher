@@ -59,11 +59,14 @@ func (c *Context) applyCachedJSONHeaders(v httpRespCacheItem) {
 	}
 	var headers map[string][]string
 	if err := sonic.UnmarshalString(v.Header, &headers); err != nil {
-		lg.Errorc(c.Request.Context(), "failed to unmarshal response cache header: %v, header: %s", err, v.Header)
+		// 原文和 sonic 的错误都不打：头里可能有 Set-Cookie，sonic 的语法错误又把出错位置
+		// 附近的源码带在消息里（见 jsonParseReasonForLog），这一行是 ERROR，会送进 Sentry。
+		lg.Errorc(c.Request.Context(), "failed to unmarshal response cache header: reason=%s, headerBytes=%d",
+			jsonParseReasonForLog(v.Header), len(v.Header))
 		c.Response.Header().Set(headerContentType, jsonContentType)
 		return
 	}
-	lg.Infoc(c.Request.Context(), "write response cache header: %v", headers)
+	lg.Infoc(c.Request.Context(), "write response cache header: headerKeys=%s", headerKeysForLog(headers))
 	for k, values := range headers {
 		if strings.HasPrefix(strings.ToLower(k), "access-control-") || strings.ToLower(k) == "content-type" {
 			continue
