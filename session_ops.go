@@ -56,6 +56,18 @@ func (o SessionOps[P, ID]) validate() error {
 	return nil
 }
 
+// userIDForLog is the principal as a per-request log line names it: the identity
+// FormatID writes, or "-" when the claim carries nobody. It stands where Key, the
+// login name (an email for a person), used to be, so a line that is written on every
+// request keeps the user to follow without carrying their address. A log argument is
+// evaluated whether or not the line is written, so it must not read an absent principal.
+func (o SessionOps[P, ID]) userIDForLog(user P) string {
+	if !o.Present(user) {
+		return "-"
+	}
+	return o.FormatID(o.ID(user))
+}
+
 // mustValidate is validate for constructors that have no error to return: an
 // incomplete value is a wiring mistake, and it should stop the process at start-up
 // rather than a request later.
