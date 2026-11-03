@@ -49,12 +49,12 @@ func (s *RedisStore) Get(ctx context.Context, key string) ([]byte, error) {
 	val, err := s.cache.GetCtx(ctx, key)
 	if err != nil {
 		if errors.Is(err, red.Nil) {
-			return nil, fmt.Errorf("%w: %s", ErrNotFound, key)
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 		}
 		return nil, fmt.Errorf("%w: get failed: %v", ErrUnavailable, err)
 	}
 	if val == "" {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, key)
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 	}
 	return []byte(val), nil
 }
@@ -91,7 +91,7 @@ func (s *RedisStore) Refresh(ctx context.Context, key string, ttl time.Duration)
 	}
 
 	if val, ok := res.(int64); ok && val == -1 {
-		return fmt.Errorf("%w: %s", ErrNotFound, key)
+		return fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 	}
 
 	return nil
@@ -119,7 +119,7 @@ func (s *RedisStore) Update(ctx context.Context, key string, value []byte) error
 
 	// 根据 Lua 脚本返回值判断结果
 	if val, ok := res.(int64); ok && val == -1 {
-		return fmt.Errorf("%w: %s", ErrNotFound, key)
+		return fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 	}
 
 	return nil

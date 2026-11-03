@@ -2,6 +2,7 @@ package tokenstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -31,6 +32,67 @@ func TestLogSafeKey_NeverLogsCredentialMaterial(t *testing.T) {
 	for _, part := range []string{id[:6], id[len(id)-4:]} {
 		if !strings.Contains(got, part) {
 			t.Fatalf("expected %q to remain for correlation, got %q", part, got)
+		}
+	}
+}
+
+// The errors a store returns name the key they failed on, and callers log those
+// errors verbatim: failover.go's own lines print the error right next to a masked
+// key=, so a raw key inside the error text put the credential back on the very
+// line that masks it (hotel-be#34978). Every such error names its key the way
+// logSafeKey renders it, and still matches its sentinel.
+func TestStoreErrorsNameTheirKeyMasked(t *testing.T) {
+	ctx := context.Background()
+	missing := sampleKeyFamily + redactionSampleID
+	expired := sampleKeyFamily + "id-" + strings.Repeat("z", 32)
+
+	client, _ := newMiniClient(t, true)
+	redisStore := NewRedisStore(client)
+	// A plain go-redis client reports a missing key as red.Nil, go-zero's as an empty string.
+	nilClient, _ := newMiniClient(t, false)
+
+	memory := NewMemoryStore()
+	// The first write starts the store's cleanup clock. An entry that is already past
+	// its ttl then stays in the map, where Get, Refresh and Update find it expired
+	// (each of them removes it, so it is put back before every call).
+	if err := memory.Set(ctx, sampleKeyFamily+"clock", []byte("v"), time.Hour); err != nil {
+		t.Fatalf("start the cleanup clock: %v", err)
+	}
+	seedExpired := func() {
+		t.Helper()
+		if err := memory.Set(ctx, expired, []byte("v"), -time.Minute); err != nil {
+			t.Fatalf("seed an expired entry: %v", err)
+		}
+	}
+
+	cases := []struct {
+		name     string
+		run      func() error
+		sentinel error
+		key      string
+	}{
+		{"memory get, missing", func() error { _, _, err := memory.GetWithMeta(ctx, missing); return err }, ErrNotFound, missing},
+		{"memory get, expired", func() error { seedExpired(); _, _, err := memory.GetWithMeta(ctx, expired); return err }, ErrExpired, expired},
+		{"memory refresh, missing", func() error { return memory.Refresh(ctx, missing, time.Hour) }, ErrNotFound, missing},
+		{"memory refresh, expired", func() error { seedExpired(); return memory.Refresh(ctx, expired, time.Hour) }, ErrExpired, expired},
+		{"memory update, missing", func() error { return memory.Update(ctx, missing, []byte("v")) }, ErrNotFound, missing},
+		{"memory update, expired", func() error { seedExpired(); return memory.Update(ctx, expired, []byte("v")) }, ErrExpired, expired},
+		{"redis get, empty string", func() error { _, err := redisStore.Get(ctx, missing); return err }, ErrNotFound, missing},
+		{"redis get, red.Nil", func() error { _, err := NewRedisStore(nilClient).Get(ctx, missing); return err }, ErrNotFound, missing},
+		{"redis refresh", func() error { return redisStore.Refresh(ctx, missing, time.Hour) }, ErrNotFound, missing},
+		{"redis update", func() error { return redisStore.Update(ctx, missing, []byte("v")) }, ErrNotFound, missing},
+	}
+	for _, c := range cases {
+		err := c.run()
+		if !errors.Is(err, c.sentinel) {
+			t.Fatalf("%s: err = %v, want it to match %v", c.name, err, c.sentinel)
+		}
+		got := err.Error()
+		if strings.Contains(got, c.key) {
+			t.Fatalf("%s: the error text carries the raw key: %q", c.name, got)
+		}
+		if want := logSafeKey(c.key); !strings.Contains(got, want) {
+			t.Fatalf("%s: the error should still name its key, masked as %q: %q", c.name, want, got)
 		}
 	}
 }

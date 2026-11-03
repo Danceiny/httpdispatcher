@@ -152,7 +152,7 @@ func (s *RedisSessionStore[P, ID]) Store(ctx context.Context, claims *SessionCla
 		}
 	}
 
-	lg.Debugc(ctx, "stored token: id=%s, userKey=%s, ttl=%v", tokenID, s.ops.Key(claims.LoginUser), ttl)
+	lg.Debugc(ctx, "stored token: id=%s, userId=%s, ttl=%v", tokenIDForLog(tokenID), s.ops.userIDForLog(claims.LoginUser), ttl)
 	return ShortTokenPrefix + tokenID, nil
 }
 
@@ -171,7 +171,7 @@ func (s *RedisSessionStore[P, ID]) Load(ctx context.Context, shortToken string) 
 		return nil, fmt.Errorf("unmarshal token claims failed: %w", err)
 	}
 
-	lg.Debugc(ctx, "loaded token: id=%s, userKey=%s", tokenID, s.ops.Key(claims.LoginUser))
+	lg.Debugc(ctx, "loaded token: id=%s, userId=%s", tokenIDForLog(tokenID), s.ops.userIDForLog(claims.LoginUser))
 	return &claims, nil
 }
 
@@ -185,7 +185,7 @@ func (s *RedisSessionStore[P, ID]) Delete(ctx context.Context, shortToken string
 		return err
 	}
 
-	lg.Debugc(ctx, "deleted token: id=%s", tokenID)
+	lg.Debugc(ctx, "deleted token: id=%s", tokenIDForLog(tokenID))
 	return nil
 }
 
@@ -206,7 +206,7 @@ func (s *RedisSessionStore[P, ID]) Update(ctx context.Context, shortToken string
 		return err
 	}
 
-	lg.Debugc(ctx, "updated token claims: id=%s, userKey=%s", tokenID, s.ops.Key(claims.LoginUser))
+	lg.Debugc(ctx, "updated token claims: id=%s, userId=%s", tokenIDForLog(tokenID), s.ops.userIDForLog(claims.LoginUser))
 	return nil
 }
 
@@ -226,6 +226,24 @@ func extractTokenID(shortToken string) string {
 		return shortToken[len(ShortTokenPrefix):]
 	}
 	return shortToken
+}
+
+// tokenIDForLog 把 tokenID 缩成日志里用的短指纹：前 6 位...后 4 位。tokenID 就是短 token 的
+// 正文（客户端持有 ST:<tokenID>，Redis 键是 auth:token:<tokenID>），完整地写进日志，读日志的人
+// 就能拼出一个有效会话。指纹的位数够对上客户端报的 ID，拼不回去。形态与 tokenstore 的
+// logSafeKey 相同，同一个令牌在这里和内存降级的日志行里读起来一致。12 位及以下原样返回：
+// 它不可能是签发出去的令牌。
+func tokenIDForLog(id string) string {
+	if len(id) <= 12 {
+		return id
+	}
+	return id[:6] + "..." + id[len(id)-4:]
+}
+
+// tokenKeyForLog 是 tokenIDForLog 对 auth:token:<tokenID> 键的版本：前缀保持可读，ID 缩成指纹。
+// 这个存储里的键都带这个前缀。
+func tokenKeyForLog(key string) string {
+	return TokenIDPrefix + tokenIDForLog(strings.TrimPrefix(key, TokenIDPrefix))
 }
 
 // userTokenSetKey 生成用户token集合的Redis key

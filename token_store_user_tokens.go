@@ -120,7 +120,7 @@ func redisStringResult(value interface{}) string {
 func (s *RedisSessionStore[P, ID]) rememberUserToken(ctx context.Context, setKey, tokenID string, ttl time.Duration) {
 	// Keep this best-effort, matching the original token write contract.
 	if _, err := s.cache.EvalCtx(ctx, storeUserTokenScript, []string{setKey}, tokenID, int(ttl.Seconds())); err != nil {
-		lg.Warnc(ctx, "remember user token failed: setKey=%s tokenID=%s err=%v", setKey, tokenID, err)
+		lg.Warnc(ctx, "remember user token failed: setKey=%s tokenID=%s err=%v", setKey, tokenIDForLog(tokenID), err)
 	}
 }
 
@@ -234,7 +234,7 @@ func (s *RedisSessionStore[P, ID]) rebuildUserTokenSet(ctx context.Context, setK
 	}
 	for _, id := range validIDs {
 		if _, err := s.cache.SaddCtx(ctx, setKey, id); err != nil {
-			lg.Warnc(ctx, "rebuild user token set add failed: setKey=%s id=%v err=%v", setKey, id, err)
+			lg.Warnc(ctx, "rebuild user token set add failed: setKey=%s id=%v err=%v", setKey, tokenIDForLog(fmt.Sprint(id)), err)
 		}
 	}
 	if err := s.cache.ExpireCtx(ctx, setKey, 86400); err != nil {
@@ -254,7 +254,7 @@ func (s *RedisSessionStore[P, ID]) markUserTokensNeedRefreshInMemory(ctx context
 		if s.ops.Present(claims.LoginUser) && s.ops.ID(claims.LoginUser) == userID {
 			claims.NeedRefresh = true
 			if err := s.fallback.Update(ctx, key, []byte(jsonString(claims))); err != nil {
-				lg.Warnc(ctx, "mark fallback user token need refresh failed: key=%s user=%s err=%v", key, s.ops.FormatID(userID), err)
+				lg.Warnc(ctx, "mark fallback user token need refresh failed: key=%s user=%s err=%v", tokenKeyForLog(key), s.ops.FormatID(userID), err)
 			}
 		}
 		return true
@@ -278,7 +278,7 @@ func (s *RedisSessionStore[P, ID]) DeleteAllUserTokens(ctx context.Context, user
 		for _, tokenID := range tokenIDs {
 			key := TokenIDPrefix + tokenID
 			if err := s.kv.Delete(ctx, key); err != nil && !tokenstore.IsNotFound(err) {
-				lg.Warnc(ctx, "failed to delete token %s during bulk cleanup: %v", tokenID, err)
+				lg.Warnc(ctx, "failed to delete token %s during bulk cleanup: %v", tokenIDForLog(tokenID), err)
 				continue
 			}
 			deleted++
@@ -319,7 +319,7 @@ func (s *RedisSessionStore[P, ID]) deleteAllUserTokensInMemory(ctx context.Conte
 	})
 	for _, key := range keysToDelete {
 		if err := s.fallback.Delete(ctx, key); err != nil {
-			lg.Warnc(ctx, "delete fallback user token failed: key=%s user=%s err=%v", key, s.ops.FormatID(userID), err)
+			lg.Warnc(ctx, "delete fallback user token failed: key=%s user=%s err=%v", tokenKeyForLog(key), s.ops.FormatID(userID), err)
 		}
 	}
 }

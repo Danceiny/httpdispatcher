@@ -200,6 +200,6 @@ func (a *SessionAuthenticator[P, ID]) updateAPITokenAccessTimeWithAccessRecord(
 	}
 
 	// 记录访问日志（仅在成功时）
-	lg.Debugc(ctx.Request.Context(), "API token access updated for user %s, IP=%s, count=%d, ttl=%ds",
-		a.ops.Key(claims.LoginUser), accessRecord.clientIP, record.AccessCount, ttlSeconds)
+	lg.Debugc(ctx.Request.Context(), "API token access updated for userId=%s, IP=%s, count=%d, ttl=%ds",
+		a.ops.userIDForLog(claims.LoginUser), accessRecord.clientIP, record.AccessCount, ttlSeconds)
 }
