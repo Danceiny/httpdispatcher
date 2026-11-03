@@ -63,14 +63,14 @@ func (m *MemoryStore) GetWithMeta(ctx context.Context, key string) ([]byte, bool
 	entry, ok := m.data[key]
 	m.mu.RUnlock()
 	if !ok {
-		return nil, false, fmt.Errorf("%w: %s", ErrNotFound, key)
+		return nil, false, fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 	}
 	if now.After(entry.expiresAt) {
 		m.mu.Lock()
 		delete(m.data, key)
 		m.maybeCleanupLocked(now)
 		m.mu.Unlock()
-		return nil, false, fmt.Errorf("%w: %s", ErrExpired, key)
+		return nil, false, fmt.Errorf("%w: %s", ErrExpired, logSafeKey(key))
 	}
 
 	return append([]byte(nil), entry.value...), entry.primaryStored, nil
@@ -92,12 +92,12 @@ func (m *MemoryStore) Refresh(ctx context.Context, key string, ttl time.Duration
 	entry, ok := m.data[key]
 	if !ok {
 		m.mu.Unlock()
-		return fmt.Errorf("%w: %s", ErrNotFound, key)
+		return fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 	}
 	if now.After(entry.expiresAt) {
 		delete(m.data, key)
 		m.mu.Unlock()
-		return fmt.Errorf("%w: %s", ErrExpired, key)
+		return fmt.Errorf("%w: %s", ErrExpired, logSafeKey(key))
 	}
 
 	currentTTL := entry.expiresAt.Sub(now)
@@ -120,12 +120,12 @@ func (m *MemoryStore) Update(ctx context.Context, key string, value []byte) erro
 	entry, ok := m.data[key]
 	if !ok {
 		m.mu.Unlock()
-		return fmt.Errorf("%w: %s", ErrNotFound, key)
+		return fmt.Errorf("%w: %s", ErrNotFound, logSafeKey(key))
 	}
 	if now.After(entry.expiresAt) {
 		delete(m.data, key)
 		m.mu.Unlock()
-		return fmt.Errorf("%w: %s", ErrExpired, key)
+		return fmt.Errorf("%w: %s", ErrExpired, logSafeKey(key))
 	}
 	entry.value = append([]byte(nil), value...)
 	m.data[key] = entry

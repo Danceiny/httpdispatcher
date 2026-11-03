@@ -210,6 +210,10 @@ var _ Store = (*FailoverStore)(nil)
 // evidence: 90 WARN lines for a single stale token in one day's shard. Keep the
 // key family and a correlatable head/tail — the same convention the rest of the
 // repo uses for opaque identifiers.
+//
+// The errors the stores return name their key through it as well (memory.go,
+// redis.go): callers log those errors verbatim, so a raw key in the error text
+// would put the credential back on the very line that masks it.
 func logSafeKey(key string) string {
 	if key == "" {
 		return ""
