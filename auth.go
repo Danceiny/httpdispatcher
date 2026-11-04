@@ -55,6 +55,33 @@ func extractBearerToken(r *http.Request) (string, error) {
 	return parts[1], nil
 }
 
+// knownAuthSchemes are the schemes a caller can plausibly send: the one the engine
+// expects and the ones a client gets wrong. The value is what a log line prints, never
+// the caller's own spelling.
+var knownAuthSchemes = map[string]string{
+	"bearer": "Bearer",
+	"basic":  "Basic",
+	"digest": "Digest",
+	"token":  "Token",
+	"jwt":    "JWT",
+}
+
+// authSchemeForLog names the scheme of an Authorization value for a log line without
+// echoing any of it (hotel-be#34978). A value that fails extractBearerToken is often the
+// session token itself, bare or with a stray space, and "ST:<id> " has a first space too:
+// the text before it is only a scheme when it is one of knownAuthSchemes. A value without
+// a space has no scheme ("none"); any other first word is "other".
+func authSchemeForLog(value string) string {
+	word, _, hasSpace := strings.Cut(value, " ")
+	if scheme, ok := knownAuthSchemes[strings.ToLower(word)]; ok {
+		return scheme
+	}
+	if !hasSpace {
+		return "none"
+	}
+	return "other"
+}
+
 // sessionGuardMiddleware 会话保护中间件：对带会话的请求运行宿主的守卫
 // （hotel：模拟登录状态下的禁止操作，见 mock_guard.go）。
 func (s *ServiceDispatcher) sessionGuardMiddleware(next HandlerFunc) HandlerFunc {
