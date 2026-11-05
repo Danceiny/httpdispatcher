@@ -76,7 +76,7 @@ func parseArgsInternal(ctx *Context, method reflect.Method) ([]reflect.Value, er
 		if isStructOrPtr(pt) {
 			val, derr := decodeInto(bodyBytes, pt)
 			if derr != nil {
-				return nil, raiseUnclassified("internal: decode body: "+derr.Error(), http.StatusBadRequest)
+				return nil, raiseUnclassified("internal: decode body: "+sanitizeDecodeError(derr).Error(), http.StatusBadRequest)
 			}
 			args = append(args, val)
 			return args, nil
@@ -98,7 +98,7 @@ func parseArgsInternal(ctx *Context, method reflect.Method) ([]reflect.Value, er
 		}
 		val, derr := decodePrimitiveParam(bodyBytes, bodyMap, pt, name, paramIdx)
 		if derr != nil {
-			return nil, raiseUnclassified("internal: decode param "+pt.String()+": "+derr.Error(), http.StatusBadRequest)
+			return nil, raiseUnclassified("internal: decode param "+pt.String()+": "+sanitizeDecodeError(derr).Error(), http.StatusBadRequest)
 		}
 		args = append(args, val)
 	}
