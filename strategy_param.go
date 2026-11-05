@@ -28,30 +28,77 @@ type countingReadCloser struct {
 
 // sanitizeDecodeError collapses a JSON decode failure into a fixed shape that
 // names the error kind and the byte offset but never the request body. sonic's
-// SyntaxError and MismatchTypeError both carry the whole request source (Src)
-// and their Error() text embeds a ~32-byte window of it around the failure
-// position, so formatting them with %v puts body fragments — password fields
-// included — into the 400 response msg (hotel-be#35162; the UAT positive
-// control leaked a probe password verbatim). MismatchTypeError comes back as
-// *MismatchTypeError from ErrorMismatch while SyntaxError comes back as a
-// value, so both forms are matched; everything else (io.EOF, wrapped io
-// errors) carries no body and passes through unchanged.
+// decode errors carry the whole request source (Src) and their Error() text
+// embeds a ~32-byte window of it around the failure position, so formatting
+// them with %v puts body fragments — password fields included — into the 400
+// response msg (hotel-be#35162; the UAT positive control leaked a probe
+// password verbatim).
+//
+// sonic exposes those errors in two shapes, and which one a build gets is a
+// build-tag decision inside sonic: the native decoder returns its own
+// api.SyntaxError / api.MismatchTypeError with the offset in Pos, while the
+// compat variant is encoding/json underneath and returns
+// *json.SyntaxError / *json.UnmarshalTypeError with the offset in Offset. The
+// two families are different types, so an errors.As against one does not match
+// an error from the other, and the offset field is spelled differently in each.
+// Naming a sonic field therefore fails to compile against the other variant —
+// which broke the hotel's bridge generator — and matching only one variant
+// leaves the other one reporting its own shape. So the shape is read without
+// naming either: the kind comes from the error's type name and the offset from
+// whichever exported field carries it.
+//
+// Errors that are not JSON decode failures (io.EOF, the truncated-body wrap)
+// carry no body and pass through unchanged — the caller's EOF handling and its
+// messages depend on them.
 func sanitizeDecodeError(err error) error {
-	var syntax decoder.SyntaxError
-	var syntaxPtr *decoder.SyntaxError
-	var mismatch decoder.MismatchTypeError
-	var mismatchPtr *decoder.MismatchTypeError
-	switch {
-	case errors.As(err, &syntax):
-		return fmt.Errorf("json syntax error at offset %d", syntax.Pos)
-	case errors.As(err, &syntaxPtr):
-		return fmt.Errorf("json syntax error at offset %d", syntaxPtr.Pos)
-	case errors.As(err, &mismatch):
-		return fmt.Errorf("json type mismatch at offset %d", mismatch.Pos)
-	case errors.As(err, &mismatchPtr):
-		return fmt.Errorf("json type mismatch at offset %d", mismatchPtr.Pos)
+	if err == nil {
+		return nil
 	}
-	return err
+	kind, ok := decodeErrorKind(err)
+	if !ok {
+		return err
+	}
+	if offset, ok := decodeErrorOffset(err); ok {
+		return fmt.Errorf("%s at offset %d", kind, offset)
+	}
+	return fmt.Errorf("%s", kind)
+}
+
+// decodeErrorKind names a JSON decode failure by the type it arrives as.
+func decodeErrorKind(err error) (string, bool) {
+	name := reflect.TypeOf(err).String()
+	switch {
+	case strings.Contains(name, "SyntaxError"):
+		return "json syntax error", true
+	case strings.Contains(name, "MismatchTypeError"), strings.Contains(name, "UnmarshalTypeError"):
+		return "json type mismatch", true
+	}
+	return "", false
+}
+
+// decodeErrorOffset reads the byte offset out of a decode error. It is spelled
+// Pos on sonic's own errors and Offset on encoding/json's, and only an
+// exported field can be read, so both names are tried.
+func decodeErrorOffset(err any) (int, bool) {
+	value := reflect.ValueOf(err)
+	for value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return 0, false
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct {
+		return 0, false
+	}
+	for _, name := range []string{"Pos", "Offset"} {
+		field := value.FieldByName(name)
+		// CanInterface is false for an unexported field, and an unexported
+		// field cannot be read as a number without panicking.
+		if field.IsValid() && field.CanInterface() && field.CanInt() {
+			return int(field.Int()), true
+		}
+	}
+	return 0, false
 }
 
 func (c *countingReadCloser) Read(p []byte) (int, error) {

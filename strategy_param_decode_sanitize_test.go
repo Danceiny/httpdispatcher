@@ -1,6 +1,7 @@
 package httpdispatcher
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -90,5 +91,79 @@ func TestSanitizeDecodeErrorPassthrough(t *testing.T) {
 	}
 	if got := sanitizeDecodeError(nil); got != nil {
 		t.Fatalf("nil must stay nil, got %v", got)
+	}
+}
+
+// TestSanitizeDecodeErrorCoversTheCompatVariant pins the other sonic build
+// shape. The compat variant is encoding/json underneath, so its errors are
+// *json.SyntaxError and *json.UnmarshalTypeError — different types from
+// sonic's own, carrying the offset in a field called Offset rather than Pos.
+// A sanitizer that only knows sonic's types leaves these uncollapsed, and one
+// that names sonic's fields does not even compile against that variant.
+func TestSanitizeDecodeErrorCoversTheCompatVariant(t *testing.T) {
+	const password = "s3cr3t-probe-35162"
+	var out struct {
+		Account  string `json:"account"`
+		Password string `json:"password"`
+	}
+	err := json.Unmarshal([]byte(`{"account":"alice","password":"`+password+`",}`), &out)
+	if err == nil {
+		t.Fatalf("expected a decode error")
+	}
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		t.Fatalf("expected a *json.SyntaxError, got %T", err)
+	}
+	got := sanitizeDecodeError(err)
+	if strings.Contains(got.Error(), password) {
+		t.Fatalf("compat-variant error still carries body content: %v", got)
+	}
+	if !strings.HasPrefix(got.Error(), "json syntax error at offset ") {
+		t.Fatalf("compat-variant error is not the fixed shape: %v", got)
+	}
+	if got.Error() == err.Error() {
+		t.Fatalf("sanitize left the raw text in place: %v", got)
+	}
+}
+
+// TestSanitizeDecodeErrorCoversTheCompatMismatchVariant is the type-mismatch
+// half of the compat variant: encoding/json reports a wrong type as
+// *json.UnmarshalTypeError.
+func TestSanitizeDecodeErrorCoversTheCompatMismatchVariant(t *testing.T) {
+	var out struct {
+		Account string `json:"account"`
+		Tenant  string `json:"tenant"`
+	}
+	err := json.Unmarshal([]byte(`{"account":"alice","tenant":123}`), &out)
+	if err == nil {
+		t.Fatalf("expected a decode error")
+	}
+	var mismatch *json.UnmarshalTypeError
+	if !errors.As(err, &mismatch) {
+		t.Fatalf("expected a *json.UnmarshalTypeError, got %T", err)
+	}
+	got := sanitizeDecodeError(err)
+	if !strings.HasPrefix(got.Error(), "json type mismatch at offset ") {
+		t.Fatalf("compat-variant mismatch is not the fixed shape: %v", got)
+	}
+}
+
+// TestDecodeErrorOffsetReadsEitherSpelling pins the offset lookup: sonic's
+// own errors spell it Pos, encoding/json's spell it Offset, and only an
+// exported field can be read.
+func TestDecodeErrorOffsetReadsEitherSpelling(t *testing.T) {
+	pos := &struct{ Pos int }{Pos: 42}
+	if got, ok := decodeErrorOffset(pos); !ok || got != 42 {
+		t.Fatalf("Pos must be read, got %d ok=%v", got, ok)
+	}
+	offset := &struct{ Offset int64 }{Offset: 43}
+	if got, ok := decodeErrorOffset(offset); !ok || got != 43 {
+		t.Fatalf("Offset must be read, got %d ok=%v", got, ok)
+	}
+	if _, ok := decodeErrorOffset(io.EOF); ok {
+		t.Fatalf("an error without an offset field must report none")
+	}
+	if _, ok := decodeErrorOffset(nil); ok {
+		t.Fatalf("nil must report no offset")
 	}
 }
