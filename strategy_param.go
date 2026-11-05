@@ -26,6 +26,34 @@ type countingReadCloser struct {
 	readBytes int64
 }
 
+// sanitizeDecodeError collapses a JSON decode failure into a fixed shape that
+// names the error kind and the byte offset but never the request body. sonic's
+// SyntaxError and MismatchTypeError both carry the whole request source (Src)
+// and their Error() text embeds a ~32-byte window of it around the failure
+// position, so formatting them with %v puts body fragments — password fields
+// included — into the 400 response msg (hotel-be#35162; the UAT positive
+// control leaked a probe password verbatim). MismatchTypeError comes back as
+// *MismatchTypeError from ErrorMismatch while SyntaxError comes back as a
+// value, so both forms are matched; everything else (io.EOF, wrapped io
+// errors) carries no body and passes through unchanged.
+func sanitizeDecodeError(err error) error {
+	var syntax decoder.SyntaxError
+	var syntaxPtr *decoder.SyntaxError
+	var mismatch decoder.MismatchTypeError
+	var mismatchPtr *decoder.MismatchTypeError
+	switch {
+	case errors.As(err, &syntax):
+		return fmt.Errorf("json syntax error at offset %d", syntax.Pos)
+	case errors.As(err, &syntaxPtr):
+		return fmt.Errorf("json syntax error at offset %d", syntaxPtr.Pos)
+	case errors.As(err, &mismatch):
+		return fmt.Errorf("json type mismatch at offset %d", mismatch.Pos)
+	case errors.As(err, &mismatchPtr):
+		return fmt.Errorf("json type mismatch at offset %d", mismatchPtr.Pos)
+	}
+	return err
+}
+
 func (c *countingReadCloser) Read(p []byte) (int, error) {
 	n, err := c.rc.Read(p)
 	c.readBytes += int64(n)
@@ -101,7 +129,7 @@ func (s *ServiceDispatcher) parseArgs(c *Context, method reflect.Value) (header 
 				err = ParseQueryURLString(r.URL.RawQuery, inputPtr.Interface())
 			}
 			if err != nil {
-				return header, nil, raiseStatus(KindParam, fmt.Sprintf("invalid request: %v", err), http.StatusBadRequest)
+				return header, nil, raiseStatus(KindParam, fmt.Sprintf("invalid request: %v", sanitizeDecodeError(err)), http.StatusBadRequest)
 			}
 
 			if input.IsValid() { // !input.IsZero?
