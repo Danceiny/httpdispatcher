@@ -160,11 +160,12 @@ func (s *ServiceDispatcher) invalidateUserApiCachesAsync(ctx context.Context, us
 			continue
 		}
 		if len(keys) > 0 {
-			if _, err := s.cache.DelCtx(ctxWithTimeout, keys...); err != nil {
+			deleted, err := deleteInChunks(ctxWithTimeout, s.cache, keys)
+			if err != nil {
 				lg.Warnc(ctx, "Failed to delete %d cached response keys for %s: %v", len(keys), apiKey, err)
 				continue
 			}
-			deletedCount += len(keys)
+			deletedCount += deleted
 		}
 		// 索引整体作废；失效开始后新登记的键属于失效后写入的新鲜数据
 		if _, err := s.cache.DelCtx(ctxWithTimeout, indexKey); err != nil {
@@ -196,6 +197,32 @@ func (s *ServiceDispatcher) generateUserContextVariants(ctx *Context, userContex
 		return []string{userContext}
 	}
 	return hk.CacheScoper.UserContextVariants(ctx, userContext)
+}
+
+// httpKeysIndexDeleteBatch 是单条 DEL 的键数上限。索引集合会涨到十几万键
+// （响应键带会话粒度时每个会话一个键，UAT 实测 lookout.Estimator 达 14.2 万，
+// hotel-be#35207），全量塞进一条 DEL 会超过服务端的 multibulk 参数预算——
+// Dragonfly 直接回 "invalid multibulk length"，失效永远失败、缓存键只增不减。
+// 分块后每条命令都远低于预算，代价只是多几次往返。
+const httpKeysIndexDeleteBatch = 500
+
+// deleteInChunks 把 keys 分块删除，返回删除的键数；出错时返回已删掉的部分。
+// 单条命令携带的参数个数受服务端 multibulk 预算约束，键数大的删除必须分块
+// （hotel-be#35207：14.2 万键的 DEL 被 Dragonfly 整条拒绝）。
+func deleteInChunks(ctx context.Context, cache RedisClient, keys []string) (int, error) {
+	deleted := 0
+	for start := 0; start < len(keys); start += httpKeysIndexDeleteBatch {
+		end := start + httpKeysIndexDeleteBatch
+		if end > len(keys) {
+			end = len(keys)
+		}
+		n, err := cache.DelCtx(ctx, keys[start:end]...)
+		deleted += n
+		if err != nil {
+			return deleted, err
+		}
+	}
+	return deleted, nil
 }
 
 // httpKeysIndexTTL 覆盖任何响应键的最大 TTL；每次登记都会刷新，
