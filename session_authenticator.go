@@ -68,6 +68,12 @@ type SessionAuthenticator[P any, ID comparable] struct {
 	plugin        *SessionPlugin[P, ID]
 	loadUser      func(ctx context.Context, id ID) (P, error)
 	loadUserByKey func(ctx context.Context, key string) (P, error)
+	// refreshLoader, when set, serves refreshUserIfNeeded alone. Consuming the
+	// NeedRefresh flag writes the loaded principal back into the session, so a
+	// snapshot a still-in-flight cross-node invalidation has not reached yet
+	// would survive in the token past the invalidation itself (hotel-be#35282);
+	// the host wires a read that bypasses its local caches here.
+	refreshLoader func(ctx context.Context, id ID) (P, error)
 	// sf makes concurrent requests of one user share one refresh of that user.
 	sf singleflight.Group
 }
@@ -97,6 +103,15 @@ func (a *SessionAuthenticator[P, ID]) WithUserLoader(load func(ctx context.Conte
 // that mode (Host.DevMode).
 func (a *SessionAuthenticator[P, ID]) WithUserByKeyLoader(load func(ctx context.Context, key string) (P, error)) *SessionAuthenticator[P, ID] {
 	a.loadUserByKey = load
+	return a
+}
+
+// WithUserRefreshLoader sets how refreshUserIfNeeded loads the principal it writes
+// back into the session. When unset it falls back to the user loader. The refresh
+// path consumes the NeedRefresh flag, so it must read the principal's current state
+// and not a local snapshot a pending cross-node invalidation has not reached yet.
+func (a *SessionAuthenticator[P, ID]) WithUserRefreshLoader(load func(ctx context.Context, id ID) (P, error)) *SessionAuthenticator[P, ID] {
+	a.refreshLoader = load
 	return a
 }
 

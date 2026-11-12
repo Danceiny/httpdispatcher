@@ -8,7 +8,13 @@ import (
 
 // refreshUserIfNeeded 刷新用户信息（标记刷新 或 5分钟定期刷新）
 func (a *SessionAuthenticator[P, ID]) refreshUserIfNeeded(ctx *Context, claims *SessionClaims[P, ID], tokenStr string) {
-	if a.loadUser == nil {
+	// 刷新会把读到的用户写回会话并清掉 NeedRefresh 标记，所以必须读当前真值：
+	// 跨节点失效还在途时，普通 loader 的本地快照可能是旧的（WithUserRefreshLoader）。
+	loader := a.refreshLoader
+	if loader == nil {
+		loader = a.loadUser
+	}
+	if loader == nil {
 		return
 	}
 
@@ -28,7 +34,7 @@ func (a *SessionAuthenticator[P, ID]) refreshUserIfNeeded(ctx *Context, claims *
 	id := a.ops.ID(claims.LoginUser)
 	key := fmt.Sprintf("refresh_user:%s", a.ops.FormatID(id))
 	_, _, _ = a.sf.Do(key, func() (interface{}, error) {
-		latestUser, err := a.loadUser(ctx.Request.Context(), id)
+		latestUser, err := loader(ctx.Request.Context(), id)
 		if err != nil {
 			lg.Warnc(ctx.Request.Context(), "failed to refresh user info: %v", err)
 			return nil, err
