@@ -152,12 +152,28 @@ func parseRespInternal(results []reflect.Value) (interface{}, error) {
 }
 
 // writeInternalError maps a dispatcher error to an HTTP response.
+//
+// The status comes from the host kit's Describe first — that is the read every
+// other error path uses, and it is where a host error carries its HTTP status
+// (hotel's bizerr exposes it as HTTPCode() int32, which the old StatusCode()
+// int probe neither matched — int32 signature — nor would have read the right
+// method: StatusCode() on a bizerr is the business code). The int-shaped
+// StatusCode() probe stays as a fallback for kit failures that carry an HTTP
+// status under that name. Both reads are guarded to real failure statuses
+// [400, 600): hotel has business-signalling errors whose HTTP code is 200
+// (ARIChangedErr, CreditLimitErr) — answering 200 would make the mssvc client
+// decode the error envelope as a zero-value success and swallow the failure —
+// and a business-code shape (100000xxx) must never become an HTTP status
+// (hotel-be#35355).
 func writeInternalError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
-	body := err.Error()
-	if he, ok := err.(interface{ StatusCode() int }); ok {
+	if f, ok := describe(err); ok && f.HTTPStatus >= http.StatusBadRequest && f.HTTPStatus < 600 {
+		status = f.HTTPStatus
+	} else if he, ok := err.(interface{ StatusCode() int }); ok &&
+		he.StatusCode() >= http.StatusBadRequest && he.StatusCode() < 600 {
 		status = he.StatusCode()
 	}
+	body := err.Error()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	payload, perr := jsonBytesE(map[string]string{"error": body})
