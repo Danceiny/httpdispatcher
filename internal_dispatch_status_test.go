@@ -19,16 +19,24 @@ import (
 // 三条钉子：kit Describe 的 HTTPStatus 被采用（正控）；业务码形状的值不得变成
 // HTTP 状态（守卫）；既有 StatusCode() int 形状的合法值仍被采用（回归）。
 
-// statusKit 覆写 Describe：只认 sentinel，其余交给内建 kit。
+// statusKit 覆写 Describe：认 sentinel，或认 describeProbe 探针（供优先级测试
+// 构造「Describe 与 int StatusCode 双形状」的错误），其余交给内建 kit。
 type statusKit struct {
 	builtinErrors
 	sentinel  error
 	httpStatu int
 }
 
+type describeProbe interface {
+	describeStatus() int
+}
+
 func (k statusKit) Describe(err error) (Failure, bool) {
 	if errors.Is(err, k.sentinel) {
 		return Failure{HTTPStatus: k.httpStatu, Err: err}, true
+	}
+	if p, ok := err.(describeProbe); ok {
+		return Failure{HTTPStatus: p.describeStatus(), Err: err}, true
 	}
 	return k.builtinErrors.Describe(err)
 }
@@ -101,6 +109,39 @@ func TestWriteInternalErrorKeepsIntStatusFallback(t *testing.T) {
 		writeInternalError(rr, intStatusErr{status: tc.status})
 		if rr.Code != tc.want {
 			t.Fatalf("StatusCode()=%d: want %d got %d", tc.status, tc.want, rr.Code)
+		}
+	}
+}
+
+// dualShapeErr 同时实现 Describe 探针与 int 形状的 StatusCode()：构造
+// 「kit 认识 + 带 int 状态」的双形状错误钉优先级链（生产里 bizerr 不带
+// StatusCode() int，这个形状只存在于测试）。
+type dualShapeErr struct {
+	describe int
+	code     int
+}
+
+func (e dualShapeErr) Error() string       { return "dual shape" }
+func (e dualShapeErr) describeStatus() int { return e.describe }
+func (e dualShapeErr) StatusCode() int     { return e.code }
+
+// 优先级链：Describe 给出合法失败状态时压过 int 形状的 StatusCode()；Describe
+// 给出非法状态（2xx 信号错 / 越界）时落到合法的 int fallback。
+func TestWriteInternalErrorDescribeOverIntFallbackPriority(t *testing.T) {
+	old := hk.Errors
+	defer func() { hk.Errors = old }()
+
+	for _, tc := range []struct {
+		describeStatus int
+		intStatus      int
+		want           int
+	}{{400, 418, 400}, {500, 400, 500}, {200, 418, 418}, {600, 418, 418}, {200, 100000400, 500}, {600, 99, 500}} {
+		hk.Errors = statusKit{}
+		writeErr := dualShapeErr{describe: tc.describeStatus, code: tc.intStatus}
+		rr := httptest.NewRecorder()
+		writeInternalError(rr, writeErr)
+		if rr.Code != tc.want {
+			t.Fatalf("Describe=%d int=%d: want %d got %d", tc.describeStatus, tc.intStatus, tc.want, rr.Code)
 		}
 	}
 }
